@@ -40,8 +40,8 @@ from docextract.sroie import load_split
 
 records = load_split("train")
 record = records[0]
-record.image_path                  # data/sroie/train/images/X00016469612.jpg
-record.ocr_text                    # the dataset's OCR lines joined with newlines
+record.image_path  # data/sroie/train/images/X00016469612.jpg
+record.ocr_text  # the dataset's OCR lines joined with newlines
 record.ground_truth.to_comparable()
 # {'company': 'BOOK TA .K (TAMAN DAYA) SDN BHD', 'date': '2018-12-25',
 #  'address': 'NO.53 55,57 & 59, JALAN SAGU 18, TAMAN DAYA, 81100 JOHOR BAHRU, JOHOR.',
