@@ -12,7 +12,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 | Milestone | Scope | Status |
 |-----------|-------|--------|
 | **M1** | Project skeleton, SROIE downloader + loader, Pydantic receipt schema with normalization, tests | done |
-| M2 | OCR pipeline (PDF/image to text lines) | planned |
+| **M2** | OCR pipeline with Tesseract (PDF/image to text lines with boxes and confidence), OCR eval on SROIE | done |
 | M3 | LLM extraction with structured outputs, plus an eval harness (field-level precision/recall/F1) | planned |
 | M4 | FastAPI service | planned |
 | M5 | Postgres persistence + Docker / docker-compose | planned |
@@ -48,14 +48,47 @@ record.ground_truth.to_comparable()
 #  'total': '9.00'}
 ```
 
+## Running M2 (OCR)
+
+M2 also needs the Tesseract program: `sudo apt install tesseract-ocr` (Ubuntu/Debian) or
+`brew install tesseract` (macOS). Without it, the two Tesseract integration tests are skipped.
+
+```bash
+uv run docextract-ocr path/to/receipt.pdf     # print each text line with its confidence
+uv run docextract-ocr-eval --split test --output data/ocr/tesseract-test.jsonl
+```
+
+```python
+from docextract.ocr import TesseractEngine, read_document
+
+pages = read_document("data/sroie/test/images/X00016469670.jpg", TesseractEngine())
+pages[0][2]  # OcrLine(text='OJC MARKETING SDN BHD', box=(90, 123, 325, 137), confidence=0.8925)
+```
+
+Tesseract (psm 6) on the SROIE test split, against the dataset's human-checked text:
+
+| | Tesseract | Dataset's text |
+|---|---|---|
+| Word F1 | 70.3% | 100% (reference) |
+| Total found verbatim | 79.5% | 100.0% |
+| Date found verbatim | 78.4% | 98.9% |
+| Company found verbatim | 55.0% | 97.7% |
+
+See `docs/WALKTHROUGH_M2.md` for how these are measured and how the settings were chosen.
+
 ## Layout
 
 ```
 src/docextract/schema.py         Receipt model + normalization rules (shared by labels and predictions)
 src/docextract/sroie/download.py Download SROIE from Hugging Face and unpack to data/sroie/
 src/docextract/sroie/loader.py   Read data/sroie/ into typed SroieRecord objects
+src/docextract/ocr/base.py       OcrLine (text, box, confidence) and the OcrEngine interface
+src/docextract/ocr/tesseract.py  Tesseract engine: image -> OcrLines
+src/docextract/ocr/document.py   PDF/image -> page images -> OcrLines; `docextract-ocr` command
+src/docextract/ocr/evaluate.py   `docextract-ocr-eval`: OCR quality on SROIE
 tests/                           pytest suite + tiny synthetic SROIE fixture
 docs/WALKTHROUGH_M1.md           File-by-file explanation and design decisions for M1
+docs/WALKTHROUGH_M2.md           Same for M2, plus OCR results and tuning
 ```
 
 ## Data and license
