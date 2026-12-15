@@ -8,10 +8,15 @@ requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.7,<3",
     "pyarrow>=16",
+    "pytesseract>=0.3.10",
+    "pillow>=10",
+    "pypdfium2>=4.30",
 ]
 
 [project.scripts]
 docextract-download-sroie = "docextract.sroie.download:main"
+docextract-ocr = "docextract.ocr.document:main"
+docextract-ocr-eval = "docextract.ocr.evaluate:main"
 
 [dependency-groups]
 dev = [
