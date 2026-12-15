@@ -23,21 +23,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from docextract.ocr.base import OcrLine
 from docextract.schema import Receipt
 
 Split = Literal["train", "test"]
 SPLITS: tuple[Split, ...] = ("train", "test")
 DEFAULT_DATA_DIR = Path("data/sroie")
 LABELS_FILE = "labels.jsonl"
-
-
-class OcrLine(BaseModel):
-    """One line of text from the dataset's own OCR, with its bounding box in pixels."""
-
-    model_config = ConfigDict(frozen=True)
-
-    text: str
-    box: tuple[int, int, int, int]  # (x_min, y_min, x_max, y_max)
 
 
 class SroieRecord(BaseModel):
