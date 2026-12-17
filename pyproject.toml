@@ -11,12 +11,14 @@ dependencies = [
     "pytesseract>=0.3.10",
     "pillow>=10",
     "pypdfium2>=4.30",
+    "anthropic>=2.22,<3",
 ]
 
 [project.scripts]
 docextract-download-sroie = "docextract.sroie.download:main"
 docextract-ocr = "docextract.ocr.document:main"
 docextract-ocr-eval = "docextract.ocr.evaluate:main"
+docextract-extract-eval = "docextract.extract.evaluate:main"
 
 [dependency-groups]
 dev = [
