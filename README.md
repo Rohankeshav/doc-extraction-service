@@ -13,7 +13,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 |-----------|-------|--------|
 | **M1** | Project skeleton, SROIE downloader + loader, Pydantic receipt schema with normalization, tests | done |
 | **M2** | OCR pipeline with Tesseract (PDF/image to text lines with boxes and confidence), OCR eval on SROIE | done |
-| M3 | LLM extraction with structured outputs, plus an eval harness (field-level precision/recall/F1) | planned |
+| **M3** | LLM extraction with structured outputs, plus an eval harness (field-level precision/recall/F1) | done |
 | M4 | FastAPI service | planned |
 | M5 | Postgres persistence + Docker / docker-compose | planned |
 | M6 | React + TypeScript review UI for low-confidence fields | planned |
@@ -76,6 +76,51 @@ Tesseract (psm 6) on the SROIE test split, against the dataset's human-checked t
 
 See `docs/WALKTHROUGH_M2.md` for how these are measured and how the settings were chosen.
 
+## Running M3 (LLM extraction)
+
+M3 calls Claude Haiku (`claude-haiku-4-5`) and asks it to return JSON matching the
+`Receipt` schema. Set `ANTHROPIC_API_KEY` in the environment. The code never takes the key as
+an argument and does not print it. The tests use a fake model, so they need no key and no network.
+
+```bash
+uv run docextract-extract-eval --split dev --source dataset --workers 8
+uv run docextract-extract-eval --split dev --source tesseract --workers 8
+# only after the prompt is frozen:
+uv run docextract-extract-eval --split test --source dataset --workers 8
+uv run docextract-extract-eval --split test --source tesseract --workers 8
+```
+
+`dev` is every 5th training receipt by sorted id (126 of 626). Change the prompt against dev.
+`test` is the official split; the numbers below are from one run of the frozen prompt.
+`--source dataset` uses the dataset's own text. `--source tesseract` uses
+`data/ocr/tesseract-{train,test}.jsonl`, and runs `docextract-ocr-eval` to create that file if
+it is missing. Receipts that do not match are written to
+`data/extract/<split>-<source>-errors.jsonl` as prediction versus ground truth.
+
+```python
+from docextract.extract import ClaudeExtractor
+
+extraction = ClaudeExtractor().extract(record.ocr_text)
+extraction.error  # None when the model's JSON validated as a Receipt
+extraction.receipt  # None only when error is set; unknown fields are None
+extraction.receipt.to_comparable()
+```
+
+Field F1 for Claude Haiku 4.5. On the dataset's text, precision and recall equal F1, because
+every mistake was a wrong value rather than a blank. On Tesseract text they differ slightly;
+this table is F1.
+
+| Field | Dev, dataset text | Dev, Tesseract | Test, dataset text | Test, Tesseract |
+|---|---:|---:|---:|---:|
+| company | 84.1% | 61.3% | 91.6% | 64.2% |
+| date | 100% | 86.1% | 99.4% | 85.3% |
+| address | 66.7% | 30.5% | 70.6% | 37.3% |
+| total | 100% | 81.9% | 97.7% | 85.2% |
+| **overall** | **87.7%** | **64.8%** | **89.8%** | **68.0%** |
+
+No model output failed validation. The gap between the two text sources is the cost of our OCR.
+See `docs/WALKTHROUGH_M3.md`.
+
 ## Layout
 
 ```
@@ -86,9 +131,13 @@ src/docextract/ocr/base.py       OcrLine (text, box, confidence) and the OcrEngi
 src/docextract/ocr/tesseract.py  Tesseract engine: image -> OcrLines
 src/docextract/ocr/document.py   PDF/image -> page images -> OcrLines; `docextract-ocr` command
 src/docextract/ocr/evaluate.py   `docextract-ocr-eval`: OCR quality on SROIE
+src/docextract/extract/base.py  Extraction result and the Extractor interface
+src/docextract/extract/claude.py Claude Haiku structured outputs, text in and Receipt out
+src/docextract/extract/evaluate.py Field precision/recall/F1 and `docextract-extract-eval`
 tests/                           pytest suite + tiny synthetic SROIE fixture
 docs/WALKTHROUGH_M1.md           File-by-file explanation and design decisions for M1
 docs/WALKTHROUGH_M2.md           Same for M2, plus OCR results and tuning
+docs/WALKTHROUGH_M3.md           Same for M3, plus extraction scores on both text sources
 ```
 
 ## Data and license
