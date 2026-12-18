@@ -4,6 +4,7 @@ import pytest
 from PIL import Image
 
 from docextract.ocr import OcrLine, load_pages, read_document
+from docextract.ocr.document import is_supported, load_pages_from_bytes
 
 FIXTURE_IMAGE = Path(__file__).parent / "fixtures" / "sroie" / "train" / "images" / "SYNTH0001.jpg"
 
@@ -55,3 +56,15 @@ def test_read_document_returns_lines_per_page(tmp_path):
     pages = read_document(pdf_path, FakeEngine())
 
     assert [[line.text for line in lines] for lines in pages] == [["300x300"], ["300x600"]]
+
+
+def test_load_pages_from_bytes_caps_pdf_pages(tmp_path):
+    pdf_path = tmp_path / "long.pdf"
+    make_pdf(pdf_path, [(72, 72)] * 4)
+    pages = load_pages_from_bytes(pdf_path.read_bytes(), "long.pdf", max_pages=2)
+    assert len(pages) == 2
+
+
+def test_is_supported():
+    assert is_supported("a.PDF") and is_supported("b.jpeg")
+    assert not is_supported("c.txt")

@@ -42,6 +42,7 @@ from docextract.extract.claude import (
     ClaudeExtractor,
     public_error,
 )
+from docextract.extract.keyword import KeywordExtractor
 from docextract.ocr.base import OcrEngine
 from docextract.schema import FIELD_NAMES, Receipt
 from docextract.sroie.loader import DEFAULT_DATA_DIR, SroieRecord, load_split
@@ -49,6 +50,7 @@ from docextract.sroie.loader import DEFAULT_DATA_DIR, SroieRecord, load_split
 DEV_STRIDE = 5
 EVAL_SPLITS = ("dev", "test")
 SOURCES = ("dataset", "tesseract")
+EXTRACTORS = ("claude", "keyword")
 DEFAULT_OCR_DIR = Path("data/ocr")
 DEFAULT_OUTPUT_DIR = Path("data/extract")
 
@@ -354,6 +356,12 @@ def main() -> None:
     parser.add_argument("--source", choices=SOURCES, required=True)
     parser.add_argument("--limit", type=int, help="only the first N receipts of the split")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--extractor",
+        choices=EXTRACTORS,
+        default="claude",
+        help="keyword = the rules-based baseline (no API key needed)",
+    )
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--ocr-dir", type=Path, default=DEFAULT_OCR_DIR)
@@ -369,12 +377,16 @@ def main() -> None:
     else:
         texts = ocr_texts_for_records(records, args.data_dir, args.ocr_dir)
 
-    # The SDK reads ANTHROPIC_API_KEY when this client is created. The key is
-    # never passed as an argument.
-    extractor = ClaudeExtractor(model=args.model)
+    if args.extractor == "keyword":
+        extractor: Extractor = KeywordExtractor()
+    else:
+        # The SDK reads ANTHROPIC_API_KEY when this client is created. The key is
+        # never passed as an argument.
+        extractor = ClaudeExtractor(model=args.model)
 
     suffix = f"-limit{args.limit}" if args.limit else ""
-    stem = f"{args.split}-{args.source}{suffix}"
+    prefix = "keyword-" if args.extractor == "keyword" else ""
+    stem = f"{prefix}{args.split}-{args.source}{suffix}"
     errors_path = args.output_dir / f"{stem}-errors.jsonl"
     metrics_path = args.output_dir / f"{stem}-metrics.json"
 
@@ -392,7 +404,8 @@ def main() -> None:
 
     metrics["split"] = args.split
     metrics["source"] = args.source
-    metrics["prompt_sha256"] = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()[:12]
+    if args.extractor == "claude":
+        metrics["prompt_sha256"] = hashlib.sha256(SYSTEM_PROMPT.encode()).hexdigest()[:12]
     metrics["errors_path"] = str(errors_path)
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
     metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
