@@ -1,4 +1,5 @@
-# docker compose up --build    ->  API on http://localhost:8000, Postgres on localhost:5432
+# docker compose up --build    ->  review UI on http://localhost:3000
+#                                  API on http://localhost:8000, Postgres on localhost:5432
 #
 # Settings come from your shell or a .env file next to this one (see .env.example).
 # Without ANTHROPIC_API_KEY the API runs the keyword extractor, so this works out of the box.
@@ -32,6 +33,13 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
       - "8000:8000"
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "3000:80"
 
 volumes:
   pgdata:
