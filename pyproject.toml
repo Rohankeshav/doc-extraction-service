@@ -26,6 +26,7 @@ docextract-ocr = "docextract.ocr.document:main"
 docextract-ocr-eval = "docextract.ocr.evaluate:main"
 docextract-extract-eval = "docextract.extract.evaluate:main"
 docextract-api = "docextract.api.app:main"
+docextract-eval-gate = "docextract.extract.gate:main"
 
 [dependency-groups]
 dev = [
