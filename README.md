@@ -14,7 +14,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 | **M1** | Project skeleton, SROIE downloader + loader, Pydantic receipt schema with normalization, tests | done |
 | **M2** | OCR pipeline with Tesseract (PDF/image to text lines with boxes and confidence), OCR eval on SROIE | done |
 | **M3** | LLM extraction with structured outputs, plus an eval harness (field-level precision/recall/F1) | done |
-| M4 | FastAPI service | planned |
+| **M4** | FastAPI service: `POST /extract` with per-field confidence and review flags, keyword baseline | done |
 | M5 | Postgres persistence + Docker / docker-compose | planned |
 | M6 | React + TypeScript review UI for low-confidence fields | planned |
 | M7 | pytest + GitHub Actions CI with an eval-regression gate | planned |
@@ -121,23 +121,42 @@ this table is F1.
 No model output failed validation. The gap between the two text sources is the cost of our OCR.
 See `docs/WALKTHROUGH_M3.md`.
 
+## Running M4 (API)
+
+```bash
+uv run docextract-api                                  # needs ANTHROPIC_API_KEY
+DOCEXTRACT_EXTRACTOR=keyword uv run docextract-api     # rules-based, no key needed
+curl -F file=@data/sroie/test/images/X00016469670.jpg http://127.0.0.1:8000/extract
+```
+
+Interactive docs are at http://127.0.0.1:8000/docs. Each field comes back with a normalized
+`value`, a `confidence` (the OCR confidence of the lines the value was found in, 0 if it is not in
+the document), `needs_review` (missing or below `DOCEXTRACT_REVIEW_THRESHOLD`, default 0.8) and
+the `sources` boxes. See `docs/WALKTHROUGH_M4.md`.
+
+The rules-based extractor is also a baseline (`docextract-extract-eval --extractor keyword`).
+On the test split it scores 67.2% overall F1 on the dataset's text and 46.9% on Tesseract text,
+against 89.8% and 68.0% for Claude.
+
 ## Layout
 
 ```
-src/docextract/schema.py         Receipt model + normalization rules (shared by labels and predictions)
-src/docextract/sroie/download.py Download SROIE from Hugging Face and unpack to data/sroie/
-src/docextract/sroie/loader.py   Read data/sroie/ into typed SroieRecord objects
-src/docextract/ocr/base.py       OcrLine (text, box, confidence) and the OcrEngine interface
-src/docextract/ocr/tesseract.py  Tesseract engine: image -> OcrLines
-src/docextract/ocr/document.py   PDF/image -> page images -> OcrLines; `docextract-ocr` command
-src/docextract/ocr/evaluate.py   `docextract-ocr-eval`: OCR quality on SROIE
-src/docextract/extract/base.py  Extraction result and the Extractor interface
-src/docextract/extract/claude.py Claude Haiku structured outputs, text in and Receipt out
+src/docextract/schema.py           Receipt model + normalization rules (shared by labels and predictions)
+src/docextract/sroie/download.py   Download SROIE from Hugging Face and unpack to data/sroie/
+src/docextract/sroie/loader.py     Read data/sroie/ into typed SroieRecord objects
+src/docextract/ocr/base.py         OcrLine (text, box, confidence) and the OcrEngine interface
+src/docextract/ocr/tesseract.py    Tesseract engine: image -> OcrLines
+src/docextract/ocr/document.py     PDF/image -> page images -> OcrLines; `docextract-ocr` command
+src/docextract/ocr/evaluate.py     `docextract-ocr-eval`: OCR quality on SROIE
+src/docextract/extract/base.py     Extraction result and the Extractor interface
+src/docextract/extract/claude.py   Claude Haiku structured outputs, text in and Receipt out
+src/docextract/extract/keyword.py  Rules-based baseline extractor (no API key)
 src/docextract/extract/evaluate.py Field precision/recall/F1 and `docextract-extract-eval`
-tests/                           pytest suite + tiny synthetic SROIE fixture
-docs/WALKTHROUGH_M1.md           File-by-file explanation and design decisions for M1
-docs/WALKTHROUGH_M2.md           Same for M2, plus OCR results and tuning
-docs/WALKTHROUGH_M3.md           Same for M3, plus extraction scores on both text sources
+src/docextract/grounding.py        Find each value in the OCR lines -> confidence + source boxes
+src/docextract/pipeline.py         pages -> OCR -> extractor -> grounded fields
+src/docextract/api/                FastAPI app, settings, response schemas; `docextract-api`
+tests/                             pytest suite + tiny synthetic SROIE fixture
+docs/WALKTHROUGH_M1.md ... M4.md   File-by-file explanations, design choices, results, interview Q&A
 ```
 
 ## Data and license
