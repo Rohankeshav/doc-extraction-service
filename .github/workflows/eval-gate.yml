@@ -1,0 +1,99 @@
+# The eval-regression gate: re-score extraction on the SROIE dev split and fail if F1 drops
+# below the committed baseline (evals/baseline.json). See src/docextract/extract/gate.py.
+name: Eval gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  keyword:
+    # Deterministic and free: guards the schema's normalization, the metric and the rules
+    # baseline on every change.
+    name: Keyword baseline (dev, dataset text)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: SROIE dataset (cached)
+        id: sroie
+        uses: actions/cache@v4
+        with:
+          path: data/sroie
+          key: sroie-ede4bd3cd7e687bd5580d0e3f52cda1b4e9bac1c
+      - name: Download SROIE
+        if: steps.sroie.outputs.cache-hit != 'true'
+        run: uv run docextract-download-sroie && rm -rf data/sroie/raw
+      - name: Evaluate
+        run: uv run docextract-extract-eval --extractor keyword --split dev --source dataset
+      - name: Gate
+        run: >-
+          uv run docextract-eval-gate keyword-dev-dataset
+          data/extract/keyword-dev-dataset-metrics.json
+
+  claude:
+    # Calls Claude Haiku (126 receipts, about 0.1M tokens, cents per run). Only runs when the
+    # extraction code, schema or baseline changed, and only when the repository has an
+    # ANTHROPIC_API_KEY secret (pull requests from forks never get secrets).
+    name: Claude (dev, dataset text)
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Did extraction change?
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha }}"
+          if git diff --name-only "$base" HEAD | grep -qE '^(src/docextract/(extract|schema\.py)|evals/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Extraction code unchanged; skipping the Claude eval." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: No API key
+        if: steps.changed.outputs.run == 'true' && env.HAS_KEY != 'true'
+        run: >-
+          echo "ANTHROPIC_API_KEY secret not set; skipping the Claude eval."
+          >> "$GITHUB_STEP_SUMMARY"
+      - uses: astral-sh/setup-uv@v6
+        if: steps.changed.outputs.run == 'true' && env.HAS_KEY == 'true'
+        with:
+          enable-cache: true
+      - if: steps.changed.outputs.run == 'true' && env.HAS_KEY == 'true'
+        run: uv sync --frozen
+      - name: SROIE dataset (cached)
+        if: steps.changed.outputs.run == 'true' && env.HAS_KEY == 'true'
+        id: sroie
+        uses: actions/cache@v4
+        with:
+          path: data/sroie
+          key: sroie-ede4bd3cd7e687bd5580d0e3f52cda1b4e9bac1c
+      - name: Download SROIE
+        if: steps.changed.outputs.run == 'true' && env.HAS_KEY == 'true' && steps.sroie.outputs.cache-hit != 'true'
+        run: uv run docextract-download-sroie && rm -rf data/sroie/raw
+      - name: Evaluate
+        if: steps.changed.outputs.run == 'true' && env.HAS_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: uv run docextract-extract-eval --split dev --source dataset --workers 8
+      - name: Gate
+        if: steps.changed.outputs.run == 'true' && env.HAS_KEY == 'true'
+        run: uv run docextract-eval-gate claude-dev-dataset data/extract/dev-dataset-metrics.json

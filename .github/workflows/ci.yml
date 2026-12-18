@@ -1,0 +1,92 @@
+# Lint, type-check, test and build everything on every push to main and every pull request.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run that is still going for the old commit.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff, migrations, pytest)
+    runs-on: ubuntu-latest
+    services:
+      # A real Postgres, so the migration test runs against it too (see tests/test_migrations.py).
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tesseract
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Migrations match the models
+        env:
+          DATABASE_URL: sqlite:////tmp/alembic-check.db
+        run: uv run alembic upgrade head && uv run alembic check
+      - name: Tests
+        run: uv run pytest
+
+  frontend:
+    name: Frontend (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Docker compose smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start (API, Postgres, UI)
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Health through nginx
+        run: curl --fail --silent http://localhost:3000/api/health
+      - name: Upload a document and read it back
+        run: |
+          id=$(curl --fail --silent -F file=@tests/fixtures/sroie/train/images/SYNTH0001.jpg \
+            http://localhost:8000/documents | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+          curl --fail --silent "http://localhost:8000/documents/$id" > /dev/null
+          curl --fail --silent --output /dev/null "http://localhost:8000/documents/$id/pages/0"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes
