@@ -18,7 +18,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 | **M5** | Postgres persistence (documents, reviews), Alembic migrations, Dockerfile + docker-compose | done |
 | **M6** | React + TypeScript review UI: highlights where each value came from, flags low-confidence fields, saves corrections | done |
 | **M7** | GitHub Actions CI (backend, frontend, Docker smoke test) and an eval-regression gate on dev-split F1 | done |
-| M8 | Load test | planned |
+| **M8** | Locust load test; found and fixed a Tesseract threading collapse under concurrency | done |
 
 ## Running M1
 
@@ -187,6 +187,19 @@ uv run docextract-eval-gate keyword-dev-dataset data/extract/keyword-dev-dataset
 The Claude gate runs when extraction code changes and the repository has an `ANTHROPIC_API_KEY`
 Actions secret. See `docs/WALKTHROUGH_M7.md`.
 
+## M8: load test
+
+```bash
+docker compose up -d --build
+uv run --group loadtest python loadtest/run.py --label mytest --users 1 4 8 16 --seconds 45
+```
+
+The first run found a congestion collapse: with 8+ concurrent users no upload completed, because
+every Tesseract job used OpenMP threads on all cores (40 jobs x 4 threads on 4 cores). Running
+Tesseract single-threaded fixed it. At 16 users uploads went from 0 completed to 2.2/s with p95
+under 1 s; at 64 users the 4-vCPU box saturates around 6-7 uploads/s with zero failures. See
+`docs/WALKTHROUGH_M8.md` and `loadtest/results/`.
+
 ## Layout
 
 ```
@@ -204,6 +217,7 @@ src/docextract/extract/evaluate.py Field precision/recall/F1 and `docextract-ext
 src/docextract/extract/gate.py     `docextract-eval-gate`: fail CI when F1 drops below the baseline
 evals/baseline.json                Accepted dev-split scores the gate compares against
 .github/workflows/                 CI and eval-gate workflows
+loadtest/                          Locust scenario, runner and results
 src/docextract/grounding.py        Find each value in the OCR lines -> confidence + source boxes
 src/docextract/pipeline.py         pages -> OCR -> extractor -> grounded fields
 src/docextract/api/                FastAPI app, /extract and /documents, settings, schemas
@@ -212,7 +226,7 @@ alembic/                           Database migrations
 Dockerfile, docker-compose.yml     API image (with Tesseract) + Postgres + web UI
 frontend/                          React + TypeScript review UI (Vite, Vitest), nginx image
 tests/                             pytest suite + tiny synthetic SROIE fixture
-docs/WALKTHROUGH_M1.md ... M7.md   File-by-file explanations, design choices, results, interview Q&A
+docs/WALKTHROUGH_M1.md ... M8.md   File-by-file explanations, design choices, results, interview Q&A
 ```
 
 ## Data and license
