@@ -15,7 +15,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 | **M2** | OCR pipeline with Tesseract (PDF/image to text lines with boxes and confidence), OCR eval on SROIE | done |
 | **M3** | LLM extraction with structured outputs, plus an eval harness (field-level precision/recall/F1) | done |
 | **M4** | FastAPI service: `POST /extract` with per-field confidence and review flags, keyword baseline | done |
-| M5 | Postgres persistence + Docker / docker-compose | planned |
+| **M5** | Postgres persistence (documents, reviews), Alembic migrations, Dockerfile + docker-compose | done |
 | M6 | React + TypeScript review UI for low-confidence fields | planned |
 | M7 | pytest + GitHub Actions CI with an eval-regression gate | planned |
 | M8 | Load test | planned |
@@ -138,6 +138,22 @@ The rules-based extractor is also a baseline (`docextract-extract-eval --extract
 On the test split it scores 67.2% overall F1 on the dataset's text and 46.9% on Tesseract text,
 against 89.8% and 68.0% for Claude.
 
+## Running M5 (Postgres + Docker)
+
+```bash
+docker compose up --build        # Postgres + API on http://localhost:8000 (migrations run automatically)
+curl -F file=@data/sroie/test/images/X00016469670.jpg http://localhost:8000/documents
+curl "http://localhost:8000/documents?status=needs_review"
+```
+
+Without an API key the container uses the keyword extractor. For Claude, copy `.env.example` to
+`.env` and set `DOCEXTRACT_EXTRACTOR=claude` and `ANTHROPIC_API_KEY`.
+
+Without Docker, `uv run alembic upgrade head && uv run docextract-api` stores documents in
+`data/docextract.db` (SQLite). Endpoints: `POST /documents`, `GET /documents`,
+`GET /documents/{id}`, `GET /documents/{id}/pages/{page}` (PNG), `PUT /documents/{id}/review`.
+See `docs/WALKTHROUGH_M5.md`.
+
 ## Layout
 
 ```
@@ -154,9 +170,12 @@ src/docextract/extract/keyword.py  Rules-based baseline extractor (no API key)
 src/docextract/extract/evaluate.py Field precision/recall/F1 and `docextract-extract-eval`
 src/docextract/grounding.py        Find each value in the OCR lines -> confidence + source boxes
 src/docextract/pipeline.py         pages -> OCR -> extractor -> grounded fields
-src/docextract/api/                FastAPI app, settings, response schemas; `docextract-api`
+src/docextract/api/                FastAPI app, /extract and /documents, settings, schemas
+src/docextract/db.py               SQLAlchemy model for stored documents and reviews
+alembic/                           Database migrations
+Dockerfile, docker-compose.yml     API image (with Tesseract) + Postgres
 tests/                             pytest suite + tiny synthetic SROIE fixture
-docs/WALKTHROUGH_M1.md ... M4.md   File-by-file explanations, design choices, results, interview Q&A
+docs/WALKTHROUGH_M1.md ... M5.md   File-by-file explanations, design choices, results, interview Q&A
 ```
 
 ## Data and license

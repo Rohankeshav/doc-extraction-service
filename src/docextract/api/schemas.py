@@ -1,7 +1,10 @@
 """The JSON shapes the API returns. FastAPI uses them for validation and for /docs."""
 
-from pydantic import BaseModel, Field
+import datetime as dt
 
+from pydantic import BaseModel, ConfigDict, Field
+
+from docextract.db import Document
 from docextract.ocr.base import OcrLine
 from docextract.pipeline import PipelineResult
 from docextract.schema import FIELD_NAMES
@@ -55,3 +58,63 @@ class ExtractResponse(BaseModel):
             pages=result.pages,
             timings_ms=result.timings_ms,
         )
+
+
+class DocumentSummary(BaseModel):
+    """One row in the document list."""
+
+    id: int
+    filename: str
+    status: str
+    extractor: str
+    created_at: dt.datetime | None
+    values: dict[str, str | None] = Field(description="Reviewed values if approved, else extracted")
+    fields_needing_review: list[str]
+
+    @classmethod
+    def from_document(cls, document: Document) -> "DocumentSummary":
+        return cls(
+            id=document.id,
+            filename=document.filename,
+            status=document.status,
+            extractor=document.extractor,
+            created_at=document.created_at,
+            values=document.final_values(),
+            fields_needing_review=[
+                name for name, field in document.fields.items() if field["needs_review"]
+            ],
+        )
+
+
+class DocumentDetail(DocumentSummary):
+    fields: dict[str, FieldResult]
+    pages: list[list[OcrLine]]
+    reviewed_fields: dict[str, str | None] | None
+    reviewed_at: dt.datetime | None
+
+    @classmethod
+    def from_document(cls, document: Document) -> "DocumentDetail":
+        summary = DocumentSummary.from_document(document)
+        return cls(
+            **summary.model_dump(),
+            fields=document.fields,
+            pages=document.pages,
+            reviewed_fields=document.reviewed_fields,
+            reviewed_at=document.reviewed_at,
+        )
+
+
+class DocumentList(BaseModel):
+    total: int
+    items: list[DocumentSummary]
+
+
+class ReviewRequest(BaseModel):
+    """The reviewer's final value for every field (null = the receipt doesn't show it)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company: str | None
+    date: str | None
+    address: str | None
+    total: str | None
