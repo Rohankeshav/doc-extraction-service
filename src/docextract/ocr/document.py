@@ -1,6 +1,7 @@
 """Turn an input document (PDF or image file) into page images, and OCR them."""
 
 import argparse
+import io
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -22,20 +23,39 @@ def read_document(path: Path, engine: OcrEngine) -> list[list[OcrLine]]:
 def load_pages(path: Path) -> list[Image.Image]:
     """Return one RGB image per page. Image files are a single page."""
     path = Path(path)
-    suffix = path.suffix.lower()
+    return load_pages_from_bytes(path.read_bytes(), path.name)
+
+
+def is_supported(filename: str) -> bool:
+    suffix = Path(filename).suffix.lower()
+    return suffix == ".pdf" or suffix in IMAGE_SUFFIXES
+
+
+def load_pages_from_bytes(
+    data: bytes, filename: str, max_pages: int | None = None
+) -> list[Image.Image]:
+    """Same as `load_pages`, for a file already in memory (e.g. an HTTP upload).
+
+    The file type is taken from the filename's extension. `max_pages` stops a huge PDF
+    from tying up the server; extra pages are ignored.
+    """
+    suffix = Path(filename).suffix.lower()
     if suffix == ".pdf":
-        return render_pdf(path)
+        return render_pdf(data, max_pages=max_pages)
     if suffix in IMAGE_SUFFIXES:
-        with Image.open(path) as image:
+        with Image.open(io.BytesIO(data)) as image:
             return [image.convert("RGB")]
     raise ValueError(f"unsupported file type {suffix!r}; expected .pdf or one of {IMAGE_SUFFIXES}")
 
 
-def render_pdf(path: Path, dpi: int = PDF_RENDER_DPI) -> list[Image.Image]:
-    """Rasterize every page of a PDF. PDF units are points (1/72 inch), hence dpi / 72."""
-    pdf = pdfium.PdfDocument(path)
+def render_pdf(
+    source: Path | bytes, dpi: int = PDF_RENDER_DPI, max_pages: int | None = None
+) -> list[Image.Image]:
+    """Rasterize the pages of a PDF. PDF units are points (1/72 inch), hence dpi / 72."""
+    pdf = pdfium.PdfDocument(source)
     try:
-        return [page.render(scale=dpi / 72).to_pil().convert("RGB") for page in pdf]
+        count = len(pdf) if max_pages is None else min(len(pdf), max_pages)
+        return [pdf[i].render(scale=dpi / 72).to_pil().convert("RGB") for i in range(count)]
     finally:
         pdf.close()
 
