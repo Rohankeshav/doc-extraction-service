@@ -106,7 +106,11 @@ def review_document(document_id: int, review: ReviewRequest, session: SessionDep
     try:
         receipt = Receipt.model_validate(review.model_dump())
     except ValidationError as exc:
-        errors = [{"field": error["loc"][0], "message": error["msg"]} for error in exc.errors()]
+        errors = [
+            # Pydantic prefixes messages from our validators with "Value error, ".
+            {"field": error["loc"][0], "message": error["msg"].removeprefix("Value error, ")}
+            for error in exc.errors()
+        ]
         raise HTTPException(status_code=422, detail=errors) from None
     document.reviewed_fields = receipt.model_dump(mode="json")
     document.status = APPROVED
