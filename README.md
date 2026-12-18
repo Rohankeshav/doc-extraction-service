@@ -17,7 +17,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 | **M4** | FastAPI service: `POST /extract` with per-field confidence and review flags, keyword baseline | done |
 | **M5** | Postgres persistence (documents, reviews), Alembic migrations, Dockerfile + docker-compose | done |
 | **M6** | React + TypeScript review UI: highlights where each value came from, flags low-confidence fields, saves corrections | done |
-| M7 | pytest + GitHub Actions CI with an eval-regression gate | planned |
+| **M7** | GitHub Actions CI (backend, frontend, Docker smoke test) and an eval-regression gate on dev-split F1 | done |
 | M8 | Load test | planned |
 
 ## Running M1
@@ -171,6 +171,22 @@ Upload a receipt, then fix the fields marked amber. Hovering a field highlights 
 came from. **Approve** (or Ctrl/⌘ + Enter) saves the corrections through the same `Receipt`
 validators and opens the next receipt that needs review. See `docs/WALKTHROUGH_M6.md`.
 
+## M7: CI and the eval gate
+
+Every pull request runs `CI` (ruff, migrations check, pytest with Tesseract and Postgres; frontend
+lint, types, tests, build; a `docker compose` smoke test) and `Eval gate`, which re-scores
+extraction on the dev split and fails if F1 drops below `evals/baseline.json`:
+
+```bash
+uv run docextract-extract-eval --extractor keyword --split dev --source dataset
+uv run docextract-eval-gate keyword-dev-dataset data/extract/keyword-dev-dataset-metrics.json
+# after a genuine improvement, accept the new scores:
+uv run docextract-eval-gate keyword-dev-dataset data/extract/keyword-dev-dataset-metrics.json --update
+```
+
+The Claude gate runs when extraction code changes and the repository has an `ANTHROPIC_API_KEY`
+Actions secret. See `docs/WALKTHROUGH_M7.md`.
+
 ## Layout
 
 ```
@@ -185,6 +201,9 @@ src/docextract/extract/base.py     Extraction result and the Extractor interface
 src/docextract/extract/claude.py   Claude Haiku structured outputs, text in and Receipt out
 src/docextract/extract/keyword.py  Rules-based baseline extractor (no API key)
 src/docextract/extract/evaluate.py Field precision/recall/F1 and `docextract-extract-eval`
+src/docextract/extract/gate.py     `docextract-eval-gate`: fail CI when F1 drops below the baseline
+evals/baseline.json                Accepted dev-split scores the gate compares against
+.github/workflows/                 CI and eval-gate workflows
 src/docextract/grounding.py        Find each value in the OCR lines -> confidence + source boxes
 src/docextract/pipeline.py         pages -> OCR -> extractor -> grounded fields
 src/docextract/api/                FastAPI app, /extract and /documents, settings, schemas
@@ -193,7 +212,7 @@ alembic/                           Database migrations
 Dockerfile, docker-compose.yml     API image (with Tesseract) + Postgres + web UI
 frontend/                          React + TypeScript review UI (Vite, Vitest), nginx image
 tests/                             pytest suite + tiny synthetic SROIE fixture
-docs/WALKTHROUGH_M1.md ... M6.md   File-by-file explanations, design choices, results, interview Q&A
+docs/WALKTHROUGH_M1.md ... M7.md   File-by-file explanations, design choices, results, interview Q&A
 ```
 
 ## Data and license
