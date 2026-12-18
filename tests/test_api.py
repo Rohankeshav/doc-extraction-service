@@ -1,65 +1,29 @@
 """API tests: FastAPI's TestClient calls the app in-process, with fake OCR and extractors."""
 
-import io
-
 import pytest
+from fakes import FakeOcr, FixedExtractor, pdf_bytes, png_bytes
 from fastapi.testclient import TestClient
-from PIL import Image
 
 from docextract.api.app import build_pipeline, create_app
 from docextract.api.settings import Settings
+from docextract.db import Base, make_engine, make_session_factory
 from docextract.extract.base import Extraction
 from docextract.extract.claude import AuthenticationFailed
 from docextract.extract.keyword import KeywordExtractor
-from docextract.ocr.base import OcrLine
 from docextract.pipeline import Pipeline
 from docextract.schema import Receipt
-
-LINES = [
-    OcrLine(text="SAMPLE STORE SDN BHD", box=(10, 10, 200, 30), confidence=0.95),
-    OcrLine(text="LOT 1, JALAN A", box=(10, 40, 200, 60), confidence=0.9),
-    OcrLine(text="DATE 05/02/2018", box=(10, 70, 200, 90), confidence=0.5),
-    OcrLine(text="TOTAL RM 12.50", box=(10, 100, 200, 120), confidence=0.92),
-]
-
-
-class FakeOcr:
-    name = "fake-ocr"
-
-    def __init__(self) -> None:
-        self.pages_seen = 0
-
-    def read(self, image: Image.Image) -> list[OcrLine]:
-        self.pages_seen += 1
-        return LINES
-
-
-class FixedExtractor:
-    name = "fixed"
-
-    def __init__(self, extraction: Extraction) -> None:
-        self.extraction = extraction
-
-    def extract(self, text: str) -> Extraction:
-        return self.extraction
-
-
-def png_bytes() -> bytes:
-    buffer = io.BytesIO()
-    Image.new("RGB", (20, 20), "white").save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
-def pdf_bytes(pages: int) -> bytes:
-    images = [Image.new("RGB", (72, 72), "white") for _ in range(pages)]
-    buffer = io.BytesIO()
-    images[0].save(buffer, format="PDF", save_all=True, append_images=images[1:])
-    return buffer.getvalue()
 
 
 def client_with(extractor, ocr=None, **settings) -> TestClient:
     pipeline = Pipeline(ocr=ocr or FakeOcr(), extractor=extractor)
-    return TestClient(create_app(pipeline=pipeline, settings=Settings(**settings)))
+    engine = make_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    app = create_app(
+        pipeline=pipeline,
+        settings=Settings(**settings),
+        session_factory=make_session_factory(engine),
+    )
+    return TestClient(app)
 
 
 def upload(client: TestClient, data: bytes, filename: str = "receipt.png"):
