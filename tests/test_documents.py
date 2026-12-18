@@ -133,7 +133,11 @@ def test_invalid_review_is_rejected_with_field_errors(client):
         json={"company": "X", "date": "not a date", "address": None, "total": "lots"},
     )
     assert response.status_code == 422
-    assert {error["field"] for error in response.json()["detail"]} == {"date", "total"}
+    errors = {error["field"]: error["message"] for error in response.json()["detail"]}
+    assert errors == {
+        "date": "unrecognized date format: 'not a date'",
+        "total": "not a money amount: 'lots'",
+    }
     assert client.get(f"/documents/{created['id']}").json()["status"] == "needs_review"
 
 

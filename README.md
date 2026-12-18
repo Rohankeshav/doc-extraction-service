@@ -16,7 +16,7 @@ task 3: extract **company**, **date**, **address** and **total**.
 | **M3** | LLM extraction with structured outputs, plus an eval harness (field-level precision/recall/F1) | done |
 | **M4** | FastAPI service: `POST /extract` with per-field confidence and review flags, keyword baseline | done |
 | **M5** | Postgres persistence (documents, reviews), Alembic migrations, Dockerfile + docker-compose | done |
-| M6 | React + TypeScript review UI for low-confidence fields | planned |
+| **M6** | React + TypeScript review UI: highlights where each value came from, flags low-confidence fields, saves corrections | done |
 | M7 | pytest + GitHub Actions CI with an eval-regression gate | planned |
 | M8 | Load test | planned |
 
@@ -154,6 +154,23 @@ Without Docker, `uv run alembic upgrade head && uv run docextract-api` stores do
 `GET /documents/{id}`, `GET /documents/{id}/pages/{page}` (PNG), `PUT /documents/{id}/review`.
 See `docs/WALKTHROUGH_M5.md`.
 
+## Running M6 (review UI)
+
+```bash
+docker compose up --build        # UI on http://localhost:3000 (API and Postgres included)
+```
+
+For UI development with hot reload, run the API (`uv run docextract-api` or compose) and:
+
+```bash
+cd frontend && npm install && npm run dev     # http://localhost:5173, proxies /api to :8000
+npm test && npm run lint && npm run typecheck
+```
+
+Upload a receipt, then fix the fields marked amber. Hovering a field highlights the OCR line it
+came from. **Approve** (or Ctrl/⌘ + Enter) saves the corrections through the same `Receipt`
+validators and opens the next receipt that needs review. See `docs/WALKTHROUGH_M6.md`.
+
 ## Layout
 
 ```
@@ -173,9 +190,10 @@ src/docextract/pipeline.py         pages -> OCR -> extractor -> grounded fields
 src/docextract/api/                FastAPI app, /extract and /documents, settings, schemas
 src/docextract/db.py               SQLAlchemy model for stored documents and reviews
 alembic/                           Database migrations
-Dockerfile, docker-compose.yml     API image (with Tesseract) + Postgres
+Dockerfile, docker-compose.yml     API image (with Tesseract) + Postgres + web UI
+frontend/                          React + TypeScript review UI (Vite, Vitest), nginx image
 tests/                             pytest suite + tiny synthetic SROIE fixture
-docs/WALKTHROUGH_M1.md ... M5.md   File-by-file explanations, design choices, results, interview Q&A
+docs/WALKTHROUGH_M1.md ... M6.md   File-by-file explanations, design choices, results, interview Q&A
 ```
 
 ## Data and license
