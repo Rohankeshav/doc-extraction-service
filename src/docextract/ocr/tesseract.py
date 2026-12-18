@@ -5,12 +5,21 @@ command-line program, and parses its output. The program itself must be installe
 separately (`apt install tesseract-ocr` / `brew install tesseract`).
 """
 
+import os
 from collections import defaultdict
 
 import pytesseract
 from PIL import Image
 
 from docextract.ocr.base import OcrLine
+
+# Tesseract parallelizes one page across all cores with OpenMP. That helps a single job
+# barely (0.38 s vs 0.32 s single-threaded on a SROIE receipt) and is disastrous when
+# several jobs overlap: on a 4-core machine, 4 concurrent 4-thread jobs did not finish in
+# 120 s, while 8 concurrent single-threaded jobs took 0.66 s in total (see M8). The API
+# runs many OCR jobs at once, so each one gets a single thread. The `tesseract` process
+# inherits this variable; set it yourself before importing to override.
+os.environ.setdefault("OMP_THREAD_LIMIT", "1")
 
 
 class TesseractEngine:

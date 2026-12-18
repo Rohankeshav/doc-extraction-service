@@ -34,6 +34,9 @@ dev = [
     "pytest>=8",
     "ruff>=0.6",
 ]
+loadtest = [
+    "locust>=2.30",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -1,3 +1,4 @@
+import os
 import shutil
 
 import pytest
@@ -106,3 +107,8 @@ def test_tesseract_scale_keeps_boxes_in_original_pixels():
     assert enlarged.text == normal.text
     for a, b in zip(normal.box, enlarged.box, strict=True):
         assert abs(a - b) <= 3
+
+
+def test_tesseract_runs_single_threaded_by_default():
+    # Importing the engine sets this for the tesseract subprocess (see the module comment).
+    assert os.environ["OMP_THREAD_LIMIT"] == "1"
